@@ -11,22 +11,22 @@ using namespace std;
 // Estructura para representar un proceso
 struct  Process {
     int id;
-    int arrival;
-    int burst;
-    int priority;
-    int remaining;  //Tiempo de CPU restante
-    int completion;
-    int waiting;
-    int turnaround;
+    int arrival;    //Tiempo de llegada         
+    int burst;      //Tiempo de rafaga de CPU (Duración total del servicio)
+    int priority;   //Menor número es mayor prioridad
+    int remaining;  //Rafaga restante, el tiempo que falta de total de la rafaga (Round Robin)
+    int completion; //Tiempo que se demoró en terminar
+    int waiting;    //Tiempo de espera
+    int turnaround; //Tiempo de retorno (Tiempo desde que llega el proceso hasta que termina)
 };
 
 //Función de reinicio
 void resetProcesses(vector<Process>& processes) {
-    for (auto& process : processes) {
-        process.remaining = process.burst;
-        process.completion = 0;
-        process.waiting = 0;
-        process.turnaround = 0;
+    for (auto& p : processes) {
+        p.remaining = p.burst;
+        p.completion = 0;
+        p.waiting = 0;
+        p.turnaround = 0;
     }
 }
 
@@ -59,20 +59,20 @@ void imprimirTabla(const string& nombreAlgoritmo,
     cout << string(71, '-') << endl;
 
     // Datos de los procesos
-    for (const auto& process : processes) {
+    for (const auto& p : processes) {
 
         cout << left
-             << setw(6)  << process.id
-             << setw(10) << process.arrival
-             << setw(10) << process.burst
-             << setw(12) << process.priority
-             << setw(13) << process.completion
-             << setw(10) << process.waiting
-             << setw(10) << process.turnaround
+             << setw(6)  << p.id
+             << setw(10) << p.arrival
+             << setw(10) << p.burst
+             << setw(12) << p.priority
+             << setw(13) << p.completion
+             << setw(10) << p.waiting
+             << setw(10) << p.turnaround
              << endl;
 
-        sumaEspera += process.waiting;
-        sumaRetorno += process.turnaround;
+        sumaEspera += p.waiting;
+        sumaRetorno += p.turnaround;
     }
 
     cout << "\n";
@@ -96,12 +96,12 @@ vector<Process> simularFCFS(vector<Process> processes) {
     sort(processes.begin(), processes.end(), [](const Process& a, const Process& b) { return a.arrival < b.arrival; });
     
     int tiempoActual = 0;
-    for (auto& process : processes) {
-        if (tiempoActual < process.arrival) tiempoActual = process.arrival;
-        process.waiting = tiempoActual - process.arrival;
-        tiempoActual += process.burst;
-        process.completion = tiempoActual;
-        process.turnaround = process.completion - process.arrival;
+    for (auto& p : processes) {
+        if (tiempoActual < p.arrival) tiempoActual = p.arrival;
+        p.waiting = tiempoActual - p.arrival;
+        tiempoActual += p.burst;
+        p.completion = tiempoActual;
+        p.turnaround = p.completion - p.arrival;
     }
 
     //Se ordena por ID para que la tabla sea comparable con las demás
@@ -310,9 +310,6 @@ int main() {
     cout << left << setw(28) << ("Round Robin (q=" + to_string(quantum) + ")")
          << setw(18) << promedio(resultadosRoundRobin, true)
          << setw(18) << promedio(resultadosRoundRobin, false) << "\n";
-
-    cout << "\nSugerencia: modifique 'procesosBase' o 'quantum' y vuelva a\n"
-         << "compilar/ejecutar para explorar cómo cambian los promedios.\n";
 
     return 0;
     
