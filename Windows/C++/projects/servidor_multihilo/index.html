@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sala de chat - Sistemas Operativos</title>
+    <style>
+        :root {
+            --tinta: #16282b;
+            --bruma: #e7eeec;
+            --papel: #ffffff;
+            --pino: #1c6e63;
+            --pino-osc: #14524a;
+            --linea: #c5d3cf;
+            --suave: #5b7173;
+            --error: #a63a2b;
+        }
+        * { box-sizing: border-box; }
+        html, body { height: 100%; }
+        body {
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            background: var(--bruma);
+            color: var(--tinta);
+            font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+        }
+        .app {
+            width: 100%;
+            max-width: 760px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding: 16px;
+        }
+        header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        h1 { margin: 0; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.01em; }
+        .estado { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--suave); }
+        .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--error); flex: none; }
+        .estado.ok .punto { background: var(--pino); }
+        .estado.falla { color: var(--error); }
+
+        .ajustes { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
+        .ajustes label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--suave); }
+        input {
+            font: inherit;
+            color: var(--tinta);
+            padding: 9px 11px;
+            border: 1px solid var(--linea);
+            border-radius: 8px;
+            background: var(--papel);
+            min-width: 0;
+        }
+        input:focus-visible, button:focus-visible { outline: 3px solid var(--pino); outline-offset: 1px; }
+
+        #chat {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 14px;
+            background: var(--papel);
+            border: 1px solid var(--linea);
+            border-radius: 12px;
+        }
+        .vacio { margin: auto; color: var(--suave); text-align: center; }
+        .msg { max-width: 78%; padding: 8px 12px; border-radius: 12px; overflow-wrap: anywhere; }
+        .msg .autor { display: block; font-size: 0.78rem; font-weight: 600; margin-bottom: 2px; }
+        .msg .texto { margin: 0; line-height: 1.4; }
+        .msg.otro { align-self: flex-start; background: var(--bruma); border-bottom-left-radius: 4px; }
+        .msg.otro .autor { color: var(--pino); }
+        .msg.propio { align-self: flex-end; background: var(--pino); color: #fff; border-bottom-right-radius: 4px; }
+        .msg.propio .autor { color: #cfe8e3; }
+        .msg.sistema { align-self: center; max-width: 100%; padding: 2px 8px; background: none; color: var(--suave); font-size: 0.85rem; }
+        .msg.sistema .autor { display: none; }
+
+        #formulario { display: flex; gap: 8px; }
+        #mensaje { flex: 1; }
+        button {
+            font: inherit;
+            font-weight: 600;
+            padding: 9px 20px;
+            border: 0;
+            border-radius: 8px;
+            background: var(--pino);
+            color: #fff;
+            cursor: pointer;
+        }
+        button:hover { background: var(--pino-osc); }
+
+        @media (max-width: 520px) {
+            .ajustes { grid-template-columns: 1fr; }
+            .msg { max-width: 90%; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <header>
+            <h1>Sala de chat</h1>
+            <p id="estado" class="estado falla" role="status">
+                <span class="punto"></span><span id="estadoTexto">Conectando con el servidor...</span>
+            </p>
+        </header>
+
+        <section class="ajustes">
+            <label>Tu nombre
+                <input id="nombre" type="text" maxlength="30" value="Invitado" autocomplete="off">
+            </label>
+            <label>Dirección del servidor
+                <input id="servidor" type="text" value="http://localhost:9090" spellcheck="false" autocomplete="off">
+            </label>
+        </section>
+
+        <main id="chat" role="log" aria-live="polite" aria-label="Mensajes de la sala"></main>
+
+        <form id="formulario" autocomplete="off">
+            <input id="mensaje" type="text" maxlength="400" placeholder="Escribe un mensaje" aria-label="Mensaje">
+            <button type="submit">Enviar</button>
+        </form>
+    </div>
+
+    <script>
+        const INTERVALO_MS = 2000;
+        const CABECERAS_EXTRA = { "ngrok-skip-browser-warning": "true" };
+        const $ = (id) => document.getElementById(id);
+        let ultimaFirma = null;
+
+        function guardar(clave, valor) {
+            try { localStorage.setItem(clave, valor); } catch (e) { /* almacenamiento no disponible */ }
+        }
+        function leer(clave) {
+            try { return localStorage.getItem(clave); } catch (e) { return null; }
+        }
+
+        const nombreActual = () => $("nombre").value.trim() || "Invitado";
+        const urlBase = () => $("servidor").value.trim().replace(/\/+$/, "");
+
+        function marcarEstado(conectado) {
+            $("estado").className = "estado " + (conectado ? "ok" : "falla");
+            $("estadoTexto").textContent = conectado
+                ? "Conectado a " + urlBase()
+                : "Sin conexión. Revisa que servidor.exe esté en ejecución y que la dirección sea correcta.";
+        }
+
+        function pintar(lista) {
+            const firma = JSON.stringify(lista) + "|" + nombreActual();
+            if (firma === ultimaFirma) return;
+            ultimaFirma = firma;
+
+            const caja = $("chat");
+            const alFinal = caja.scrollHeight - caja.scrollTop - caja.clientHeight < 60;
+            caja.replaceChildren();
+
+            if (lista.length === 0) {
+                const vacio = document.createElement("p");
+                vacio.className = "vacio";
+                vacio.textContent = "Aún no hay mensajes. Escribe el primero.";
+                caja.appendChild(vacio);
+                return;
+            }
+
+            for (const m of lista) {
+                const fila = document.createElement("div");
+                const tipo = m.usuario === "Sistema" ? "sistema"
+                           : m.usuario === nombreActual() ? "propio" : "otro";
+                fila.className = "msg " + tipo;
+
+                const autor = document.createElement("span");
+                autor.className = "autor";
+                autor.textContent = m.usuario;
+
+                const texto = document.createElement("p");
+                texto.className = "texto";
+                texto.textContent = m.texto;
+
+                fila.append(autor, texto);
+                caja.appendChild(fila);
+            }
+            if (alFinal) caja.scrollTop = caja.scrollHeight;
+        }
+
+        async function cargarMensajes() {
+            try {
+                const res = await fetch(urlBase() + "/mensajes", { headers: CABECERAS_EXTRA });
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                pintar(await res.json());
+                marcarEstado(true);
+            } catch (err) {
+                marcarEstado(false);
+            }
+        }
+
+        async function enviarMensaje(evento) {
+            evento.preventDefault();
+            const entrada = $("mensaje");
+            const texto = entrada.value.trim();
+            if (!texto) return;
+
+            try {
+                const res = await fetch(urlBase() + "/enviar", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...CABECERAS_EXTRA },
+                    body: JSON.stringify({ usuario: nombreActual(), texto })
+                });
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                entrada.value = "";
+                await cargarMensajes();
+                $("chat").scrollTop = $("chat").scrollHeight;
+            } catch (err) {
+                marcarEstado(false);
+            }
+        }
+
+        // Restaurar ajustes guardados y guardarlos cuando cambien
+        $("nombre").value = leer("chat_nombre") || $("nombre").value;
+        $("servidor").value = leer("chat_servidor") || $("servidor").value;
+        $("nombre").addEventListener("change", () => { guardar("chat_nombre", nombreActual()); cargarMensajes(); });
+        $("servidor").addEventListener("change", () => { guardar("chat_servidor", urlBase()); cargarMensajes(); });
+        $("formulario").addEventListener("submit", enviarMensaje);
+
+        // Polling cada 2 segundos
+        cargarMensajes();
+        setInterval(cargarMensajes, INTERVALO_MS);
+    </script>
+</body>
+</html>
